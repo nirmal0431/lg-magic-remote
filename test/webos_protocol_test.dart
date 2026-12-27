@@ -110,5 +110,32 @@ void main() {
       expect(WebOsProtocol.isValidIpv4('192.168.1'), isFalse);
       expect(WebOsProtocol.isValidIpv4('abc'), isFalse);
     });
+
+    test('extracts connected MAC address from webOS connection status payload', () {
+      final mac = WebOsProtocol.extractMacAddress({
+        'wired': {'state': 'disconnected', 'macAddress': '11:22:33:44:55:66'},
+        'wifi': {
+          'state': 'connected',
+          'onInternet': 'yes',
+          'macAddress': 'aa-bb-cc-dd-ee-ff',
+        },
+      });
+      expect(mac, 'AA:BB:CC:DD:EE:FF');
+
+      expect(
+        WebOsProtocol.extractMacAddress({
+          'wifi': {'macAddress': '00:00:00:00:00:00'},
+        }),
+        isNull,
+      );
+    });
+
+    test('derives /24 subnet broadcast from TV IPv4 address', () {
+      expect(
+        WebOsProtocol.deriveSubnetBroadcast('192.168.29.45'),
+        '192.168.29.255',
+      );
+      expect(WebOsProtocol.deriveSubnetBroadcast('invalid'), isNull);
+    });
   });
 }

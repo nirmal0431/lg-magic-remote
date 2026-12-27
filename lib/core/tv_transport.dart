@@ -8,6 +8,7 @@ typedef ConnectionStateCallback = void Function(
 typedef ClientKeyCallback = void Function(String clientKey);
 typedef ProtocolLogCallback = void Function(ProtocolLogEntry entry);
 typedef VolumeStatusCallback = void Function({int? volume, bool? muted});
+typedef MacAddressCallback = void Function(String macAddress);
 
 /// Transport contract implemented by both the real LG webOS LAN socket client
 /// and the built-in Mock LG NanoCell 4K TV Simulator.
@@ -20,6 +21,7 @@ abstract class TvTransport {
     required ClientKeyCallback onClientKeyReceived,
     required ProtocolLogCallback onLog,
     VolumeStatusCallback? onVolumeStatus,
+    MacAddressCallback? onMacAddressReceived,
   });
 
   Future<void> disconnect();
@@ -39,7 +41,7 @@ abstract class TvTransport {
     Duration timeout = const Duration(seconds: 3),
   });
 
-  Future<void> sendWakeOnLan(String macAddress);
+  Future<void> sendWakeOnLan(String macAddress, {String? tvIp});
 
   void dispose();
 }

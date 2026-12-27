@@ -22,6 +22,7 @@ class WebOsIoTransport implements TvTransport {
   ClientKeyCallback? _onClientKeyReceived;
   ProtocolLogCallback? _onLog;
   VolumeStatusCallback? _onVolumeStatus;
+  MacAddressCallback? _onMacAddressReceived;
 
   final Map<String, Completer<Map<String, dynamic>>> _pendingRequests = {};
   int _msgSeq = 0;
@@ -71,6 +72,7 @@ class WebOsIoTransport implements TvTransport {
     required ClientKeyCallback onClientKeyReceived,
     required ProtocolLogCallback onLog,
     VolumeStatusCallback? onVolumeStatus,
+    MacAddressCallback? onMacAddressReceived,
   }) async {
     await disconnect();
     if (_disposed) return;
@@ -79,6 +81,7 @@ class WebOsIoTransport implements TvTransport {
     _onClientKeyReceived = onClientKeyReceived;
     _onLog = onLog;
     _onVolumeStatus = onVolumeStatus;
+    _onMacAddressReceived = onMacAddressReceived;
     _activeHost = device.ip.trim();
 
     onStateChanged(
@@ -164,8 +167,9 @@ class WebOsIoTransport implements TvTransport {
       // Request the dedicated Magic Remote Pointer Input Socket.
       await _openPointerSocket();
 
-      // Best-effort initial volume query.
+      // Best-effort initial volume and MAC address queries (MAC enables Power On via WoL).
       unawaited(_fetchInitialVolume());
+      unawaited(_fetchMacAddress());
 
       onStateChanged(
         RemoteConnectionState.connected,
@@ -289,6 +293,50 @@ class WebOsIoTransport implements TvTransport {
       _onVolumeStatus?.call(volume: vol, muted: muted);
     } catch (_) {
       // Non-critical on older/newer webOS variants.
+    }
+  }
+
+  Future<void> _fetchMacAddress() async {
+    for (final uri in [
+      WebOsProtocol.uriConnectionStatus,
+      WebOsProtocol.uriConnectionInfo,
+      WebOsProtocol.uriSystemInfo,
+    ]) {
+      try {
+        final resp = await _sendSsapRequest(uri);
+        final payload = resp['payload'] as Map<String, dynamic>? ?? {};
+        final mac = WebOsProtocol.extractMacAddress(payload);
+        if (mac != null) {
+          _log('SSAP', 'IN', 'Detected TV MAC ($mac)', mac);
+          _onMacAddressReceived?.call(mac);
+          return;
+        }
+      } catch (_) {
+        // Try next endpoint on differing webOS versions.
+      }
+    }
+
+    // Best-effort ARP table fallback for Linux/older Android kernels.
+    final targetIp = _activeHost;
+    if (targetIp == null || targetIp.isEmpty) return;
+    try {
+      final arpFile = File('/proc/net/arp');
+      if (await arpFile.exists()) {
+        final lines = await arpFile.readAsLines();
+        for (final line in lines.skip(1)) {
+          final cols = line.trim().split(RegExp(r'\s+'));
+          if (cols.length >= 4 && cols[0] == targetIp) {
+            final mac = WebOsProtocol.normalizeMacAddress(cols[3]);
+            if (mac != null && mac != '00:00:00:00:00:00') {
+              _log('WOL', 'IN', 'ARP table TV MAC ($mac)', mac);
+              _onMacAddressReceived?.call(mac);
+              return;
+            }
+          }
+        }
+      }
+    } catch (_) {
+      // /proc/net/arp is restricted on Android 11+; SSAP endpoints handle it.
     }
   }
 
@@ -446,16 +494,61 @@ class WebOsIoTransport implements TvTransport {
   }
 
   @override
-  Future<void> sendWakeOnLan(String macAddress) async {
+  Future<void> sendWakeOnLan(String macAddress, {String? tvIp}) async {
     final packet = WebOsProtocol.buildWakeOnLanPacket(macAddress);
+
+    final broadcastTargets = <String>{'255.255.255.255'};
+    final tvSubnet = WebOsProtocol.deriveSubnetBroadcast(tvIp ?? _activeHost);
+    if (tvSubnet != null) {
+      broadcastTargets.add(tvSubnet);
+    }
+
+    // Also inspect local active IPv4 interfaces to cover non-default subnets.
+    try {
+      final interfaces = await NetworkInterface.list(
+        type: InternetAddressType.IPv4,
+        includeLoopback: false,
+      );
+      for (final iface in interfaces) {
+        for (final addr in iface.addresses) {
+          final localBroadcast = WebOsProtocol.deriveSubnetBroadcast(addr.address);
+          if (localBroadcast != null) {
+            broadcastTargets.add(localBroadcast);
+          }
+        }
+      }
+    } catch (_) {
+      // Proceed with 255.255.255.255 and tvSubnet.
+    }
+
+    final unicastTarget =
+        (tvIp != null && WebOsProtocol.isValidIpv4(tvIp)) ? tvIp.trim() : null;
+
     final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
     try {
       socket.broadcastEnabled = true;
-      final broadcastAddr = InternetAddress('255.255.255.255');
-      for (var i = 0; i < 3; i++) {
-        socket.send(packet, broadcastAddr, 9);
+
+      // Wi-Fi WoWLAN chips sleep in short duty cycles; 5 spaced bursts maximize wake reliability.
+      for (var burst = 0; burst < 5; burst++) {
+        for (final target in broadcastTargets) {
+          final addr = InternetAddress(target);
+          socket.send(packet, addr, 9);
+          socket.send(packet, addr, 7);
+        }
+        if (unicastTarget != null) {
+          socket.send(packet, InternetAddress(unicastTarget), 9);
+        }
+        if (burst < 4) {
+          await Future<void>.delayed(const Duration(milliseconds: 140));
+        }
       }
-      _log('WOL', 'OUT', 'Wake-on-LAN sent ($macAddress)', '102-byte magic packet');
+
+      _log(
+        'WOL',
+        'OUT',
+        'Wake-on-LAN sent ($macAddress -> ${broadcastTargets.join(", ")})',
+        '5 bursts x 102-byte magic packet (ports 9, 7)',
+      );
     } finally {
       socket.close();
     }

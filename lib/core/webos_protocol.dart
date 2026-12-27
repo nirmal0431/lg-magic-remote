@@ -18,6 +18,11 @@ class WebOsProtocol {
   static const String uriGetVolume = 'ssap://audio/getVolume';
   static const String uriTurnOff = 'ssap://system/turnOff';
   static const String uriCreateToast = 'ssap://system.notifications/createToast';
+  static const String uriConnectionStatus =
+      'ssap://com.webos.service.connectionmanager/getstatus';
+  static const String uriConnectionInfo =
+      'ssap://com.webos.service.connectionmanager/getinfo';
+  static const String uriSystemInfo = 'ssap://system/getSystemInfo';
 
   static const List<String> defaultPermissions = [
     'LAUNCH',
@@ -253,5 +258,74 @@ class WebOsProtocol {
       if (n == null || n < 0 || n > 255) return false;
     }
     return true;
+  }
+
+  /// Validates a 6-byte colon- or hyphen-separated MAC address.
+  static bool isValidMacAddress(String value) {
+    try {
+      buildWakeOnLanPacket(value);
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Normalizes a valid MAC address to uppercase colon format `AA:BB:CC:DD:EE:FF`.
+  static String? normalizeMacAddress(String? value) {
+    if (value == null) return null;
+    final clean = value.trim().replaceAll('-', ':').toUpperCase();
+    if (!isValidMacAddress(clean)) return null;
+    return clean;
+  }
+
+  /// Extracts a valid TV MAC address from LG webOS `connectionmanager/getstatus`
+  /// or `connectionmanager/getinfo` payloads, preferring the active interface.
+  static String? extractMacAddress(Map<String, dynamic> payload) {
+    String? readFrom(dynamic node) {
+      if (node is! Map<String, dynamic>) return null;
+      for (final key in ['macAddress', 'mac', 'mac_address']) {
+        final normalized = normalizeMacAddress(node[key]?.toString());
+        if (normalized != null && normalized != '00:00:00:00:00:00') {
+          return normalized;
+        }
+      }
+      return null;
+    }
+
+    bool isConnectedInterface(dynamic node) {
+      if (node is! Map<String, dynamic>) return false;
+      final state = node['state']?.toString().toLowerCase();
+      final onInternet = node['onInternet']?.toString().toLowerCase();
+      return state == 'connected' || onInternet == 'yes';
+    }
+
+    final candidates = <dynamic>[
+      payload['wifi'],
+      payload['wired'],
+      payload['wifiInfo'],
+      payload['wiredInfo'],
+    ];
+
+    // Prefer whichever network interface is actively connected.
+    for (final iface in candidates) {
+      if (isConnectedInterface(iface)) {
+        final mac = readFrom(iface);
+        if (mac != null) return mac;
+      }
+    }
+
+    // Fallback to any valid MAC present in the payload.
+    for (final iface in candidates) {
+      final mac = readFrom(iface);
+      if (mac != null) return mac;
+    }
+    return readFrom(payload);
+  }
+
+  /// Derives a `/24` directed broadcast IP (e.g. `192.168.1.42` -> `192.168.1.255`).
+  static String? deriveSubnetBroadcast(String? ip) {
+    if (ip == null || !isValidIpv4(ip)) return null;
+    final parts = ip.trim().split('.');
+    return '${parts[0]}.${parts[1]}.${parts[2]}.255';
   }
 }

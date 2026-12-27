@@ -63,6 +63,7 @@ class MockTvTransport implements TvTransport {
     required ClientKeyCallback onClientKeyReceived,
     required ProtocolLogCallback onLog,
     VolumeStatusCallback? onVolumeStatus,
+    MacAddressCallback? onMacAddressReceived,
   }) async {
     _onLog = onLog;
     _onVolumeStatus = onVolumeStatus;
@@ -144,6 +145,9 @@ class MockTvTransport implements TvTransport {
       }),
     );
     _log('POINTER', 'IN', 'Pointer socket ready', socketPath);
+
+    final simMac = device.macAddress ?? simulatorDevice.macAddress!;
+    onMacAddressReceived?.call(simMac);
 
     _connected = true;
     _updateSnapshot(
@@ -309,9 +313,14 @@ class MockTvTransport implements TvTransport {
   }
 
   @override
-  Future<void> sendWakeOnLan(String macAddress) async {
+  Future<void> sendWakeOnLan(String macAddress, {String? tvIp}) async {
     WebOsProtocol.buildWakeOnLanPacket(macAddress);
-    _log('WOL', 'OUT', 'Wake-on-LAN ($macAddress)', '102-byte magic packet');
+    _log(
+      'WOL',
+      'OUT',
+      'Wake-on-LAN ($macAddress${tvIp != null ? " -> $tvIp" : ""})',
+      '5 bursts x 102-byte magic packet',
+    );
     _updateSnapshot(
       _snapshot.copyWith(
         poweredOn: true,

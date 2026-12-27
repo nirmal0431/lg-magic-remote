@@ -14,6 +14,7 @@ class WebOsStubTransport implements TvTransport {
     required ClientKeyCallback onClientKeyReceived,
     required ProtocolLogCallback onLog,
     VolumeStatusCallback? onVolumeStatus,
+    MacAddressCallback? onMacAddressReceived,
   }) async {
     onStateChanged(
       RemoteConnectionState.error,
@@ -53,7 +54,7 @@ class WebOsStubTransport implements TvTransport {
   Future<void> sendToast(String message) async {}
 
   @override
-  Future<void> sendWakeOnLan(String macAddress) async {}
+  Future<void> sendWakeOnLan(String macAddress, {String? tvIp}) async {}
 
   @override
   Future<void> setMute(bool muted) async {}

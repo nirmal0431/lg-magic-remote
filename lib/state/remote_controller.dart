@@ -89,6 +89,14 @@ class RemoteController extends ChangeNotifier {
   final List<ProtocolLogEntry> _logs = [];
   UnmodifiableListView<ProtocolLogEntry> get logs => UnmodifiableListView(_logs);
 
+  bool _isWaking = false;
+  bool get isWaking => _isWaking;
+
+  bool get hasMacForActiveTv =>
+      _activeTv?.macAddress != null && _activeTv!.macAddress!.isNotEmpty;
+
+  int _wakeSequence = 0;
+  bool _disposed = false;
   bool _initialized = false;
 
   Future<void> initialize() async {
@@ -98,6 +106,21 @@ class RemoteController extends ChangeNotifier {
     _savedTvs = await _storage.loadSavedTvs();
     _preferences = await _storage.loadPreferences();
     _applyPreferencesToEngine();
+
+    // Restore the most recently used real TV (or saved TV) so Power On works immediately on launch.
+    if (_activeTv == null && _savedTvs.isNotEmpty) {
+      final sorted = List<TvDevice>.from(_savedTvs)
+        ..sort((a, b) {
+          if (a.isSimulated != b.isSimulated) return a.isSimulated ? 1 : -1;
+          final aTime = a.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          final bTime = b.lastConnectedAt ?? DateTime.fromMillisecondsSinceEpoch(0);
+          return bTime.compareTo(aTime);
+        });
+      _activeTv = sorted.first;
+      _activeTransport =
+          _activeTv!.isSimulated ? _mockTransport : _realTransport;
+    }
+
     notifyListeners();
   }
 
@@ -198,7 +221,11 @@ class RemoteController extends ChangeNotifier {
     await connect(device);
   }
 
-  Future<void> connect(TvDevice device) async {
+  Future<void> connect(TvDevice device, {bool cancelPendingWake = true}) async {
+    if (cancelPendingWake) {
+      _wakeSequence++;
+      _isWaking = false;
+    }
     _motionEngine.endGesture();
     await _activeTransport.disconnect();
 
@@ -216,6 +243,7 @@ class RemoteController extends ChangeNotifier {
           _statusMessage = message;
         }
         if (state == RemoteConnectionState.connected && _activeTv != null) {
+          _isWaking = false;
           _upsertSavedTv(
             _activeTv!.copyWith(lastConnectedAt: DateTime.now()),
           );
@@ -239,10 +267,32 @@ class RemoteController extends ChangeNotifier {
         if (muted != null) _muted = muted;
         notifyListeners();
       },
+      onMacAddressReceived: (macAddress) {
+        final normalized = WebOsProtocol.normalizeMacAddress(macAddress);
+        if (normalized == null || _activeTv == null) return;
+        if (_activeTv!.macAddress == normalized) return;
+        final updated = _activeTv!.copyWith(macAddress: normalized);
+        _activeTv = updated;
+        _upsertSavedTv(updated);
+        notifyListeners();
+      },
     );
   }
 
+  Future<bool> updateMacAddressForActiveTv(String macInput) async {
+    final normalized = WebOsProtocol.normalizeMacAddress(macInput);
+    final current = _activeTv;
+    if (normalized == null || current == null) return false;
+    final updated = current.copyWith(macAddress: normalized);
+    _activeTv = updated;
+    await _upsertSavedTv(updated);
+    notifyListeners();
+    return true;
+  }
+
   Future<void> disconnect() async {
+    _wakeSequence++;
+    _isWaking = false;
     _motionEngine.endGesture();
     await _activeTransport.disconnect();
     _connectionState = RemoteConnectionState.disconnected;
@@ -362,18 +412,96 @@ class RemoteController extends ChangeNotifier {
   }
 
   Future<void> wakeActiveTv() async {
-    final mac = _activeTv?.macAddress;
-    if (mac == null || mac.isEmpty) return;
+    final tv = _activeTv;
+    final mac = tv?.macAddress;
+    if (tv == null || mac == null || mac.isEmpty) return;
     if (_preferences.hapticsEnabled) {
       HapticFeedback.mediumImpact();
     }
     try {
-      await _activeTransport.sendWakeOnLan(mac);
+      final transport = tv.isSimulated ? _mockTransport : _realTransport;
+      await transport.sendWakeOnLan(mac, tvIp: tv.ip);
     } catch (_) {}
+  }
+
+  /// Sends Wake-on-LAN bursts to power on [_activeTv] and automatically
+  /// reconnects the webOS WebSocket once the TV exits standby.
+  ///
+  /// Returns `false` if no MAC address is known yet so the UI can ask for it.
+  Future<bool> wakeAndConnect({
+    int maxAttempts = 6,
+    Duration retryDelay = const Duration(seconds: 2),
+  }) async {
+    final tv = _activeTv;
+    final mac = tv?.macAddress;
+    if (tv == null || mac == null || mac.isEmpty) {
+      return false;
+    }
+
+    final mySeq = ++_wakeSequence;
+    _isWaking = true;
+    _connectionState = RemoteConnectionState.connecting;
+    _statusMessage = 'Sending Wake-on-LAN to ${tv.name}...';
+    notifyListeners();
+
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.mediumImpact();
+    }
+
+    final transport = tv.isSimulated ? _mockTransport : _realTransport;
+    _activeTransport = transport;
+
+    try {
+      await transport.sendWakeOnLan(mac, tvIp: tv.ip);
+    } catch (e) {
+      if (_disposed || mySeq != _wakeSequence) return true;
+      _isWaking = false;
+      _connectionState = RemoteConnectionState.error;
+      _statusMessage = 'Could not send Wake-on-LAN packet: $e';
+      notifyListeners();
+      return true;
+    }
+
+    // Re-send WoL + attempt WebSocket reconnect while the TV boots out of standby.
+    for (var attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (_disposed || mySeq != _wakeSequence) return true;
+
+      _statusMessage = 'Waking ${tv.name} ($attempt/$maxAttempts)...';
+      notifyListeners();
+
+      await Future<void>.delayed(
+        tv.isSimulated ? const Duration(milliseconds: 120) : retryDelay,
+      );
+      if (_disposed || mySeq != _wakeSequence) return true;
+
+      if (attempt == 3 && !tv.isSimulated) {
+        try {
+          await transport.sendWakeOnLan(mac, tvIp: tv.ip);
+        } catch (_) {}
+      }
+
+      await connect(_activeTv ?? tv, cancelPendingWake: false);
+      if (isConnected || _disposed || mySeq != _wakeSequence) {
+        _isWaking = false;
+        notifyListeners();
+        return true;
+      }
+    }
+
+    if (!_disposed && mySeq == _wakeSequence && !isConnected) {
+      _isWaking = false;
+      _connectionState = RemoteConnectionState.error;
+      _statusMessage =
+          'Sent Wake-on-LAN to $mac, but TV did not respond. Enable "Turn on via Wi-Fi" in TV Settings → General → External Devices → TV On With Mobile.';
+      notifyListeners();
+    }
+    return true;
   }
 
   @override
   void dispose() {
+    _disposed = true;
+    _wakeSequence++;
     _motionEngine.dispose();
     _realTransport.dispose();
     _mockTransport.dispose();

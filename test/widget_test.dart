@@ -79,10 +79,30 @@ void main() {
     expect(find.text('Live webOS Wire Frames'), findsOneWidget);
     expect(controller.logs, isNotEmpty);
 
-    // 6. Open settings sheet and confirm sliders render cleanly.
+    // 6. Open settings sheet and confirm sliders + Wake-on-LAN MAC render cleanly.
     await tester.tap(find.byKey(const Key('settings_btn')));
     await tester.pumpAndSettle();
     expect(find.text('Touchpad & Remote Settings'), findsOneWidget);
     expect(find.byKey(const Key('cursor_sensitivity_slider')), findsOneWidget);
+    expect(find.byKey(const Key('edit_mac_btn')), findsOneWidget);
+
+    // 7. Disconnect and verify one-tap Power On TV sends Wake-on-LAN & reconnects.
+    await controller.disconnect();
+    await tester.pumpAndSettle();
+    Navigator.of(tester.element(find.byKey(const Key('edit_mac_btn')))).pop();
+    await tester.pumpAndSettle();
+
+    expect(controller.isConnected, isFalse);
+    expect(find.byKey(const Key('overlay_power_on_btn')), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('overlay_power_on_btn')));
+    await tester.pump(const Duration(milliseconds: 450));
+    await tester.pumpAndSettle();
+
+    expect(controller.isConnected, isTrue);
+    expect(
+      controller.logs.any((entry) => entry.channel == 'WOL'),
+      isTrue,
+    );
   });
 }

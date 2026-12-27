@@ -17,7 +17,11 @@ class MagicTouchpad extends StatefulWidget {
     required this.onGestureEnd,
     required this.onConnectPressed,
     required this.onSimulatorPressed,
+    this.onPowerOnPressed,
+    this.savedTvName,
+    this.statusMessage,
     this.isPairing = false,
+    this.isWaking = false,
   });
 
   final bool enabled;
@@ -27,7 +31,11 @@ class MagicTouchpad extends StatefulWidget {
   final VoidCallback onGestureEnd;
   final VoidCallback onConnectPressed;
   final VoidCallback onSimulatorPressed;
+  final VoidCallback? onPowerOnPressed;
+  final String? savedTvName;
+  final String? statusMessage;
   final bool isPairing;
+  final bool isWaking;
 
   @override
   State<MagicTouchpad> createState() => _MagicTouchpadState();
@@ -276,7 +284,7 @@ class _MagicTouchpadState extends State<MagicTouchpad>
               ),
             ],
           ),
-          // Disconnected / Pairing overlay
+          // Disconnected / Pairing / Waking overlay
           if (!widget.enabled)
             Positioned.fill(
               child: Container(
@@ -288,89 +296,148 @@ class _MagicTouchpadState extends State<MagicTouchpad>
                       mainAxisSize: MainAxisSize.min,
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                    Container(
-                      width: 52,
-                      height: 52,
-                      decoration: BoxDecoration(
-                        color: RemoteColors.surfaceElevated,
-                        shape: BoxShape.circle,
-                        border: Border.all(color: RemoteColors.border),
-                      ),
-                      child: Icon(
-                        widget.isPairing
-                            ? Icons.tv_rounded
-                            : Icons.wifi_tethering_rounded,
-                        color: widget.isPairing
-                            ? RemoteColors.pairing
-                            : RemoteColors.textPrimary,
-                        size: 24,
-                      ),
-                    ),
-                    const SizedBox(height: 16),
-                    Text(
-                      widget.isPairing
-                          ? 'Check your LG TV screen'
-                          : 'Connect to your LG NanoCell TV',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 17,
-                        fontWeight: FontWeight.w600,
-                        color: RemoteColors.textPrimary,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      widget.isPairing
-                          ? 'Accept the pairing request using your physical remote to enable touchpad control.'
-                          : 'Pair over local Wi-Fi or try the built-in TV simulator right away.',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(
-                        fontSize: 13,
-                        height: 1.4,
-                        color: RemoteColors.textSecondary,
-                      ),
-                    ),
-                    const SizedBox(height: 22),
-                    if (!widget.isPairing) ...[
-                      SizedBox(
-                        width: 220,
-                        height: 44,
-                        child: FilledButton.icon(
-                          key: const Key('overlay_connect_btn'),
-                          onPressed: widget.onConnectPressed,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: RemoteColors.textPrimary,
-                            foregroundColor: RemoteColors.background,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
-                            ),
+                        Container(
+                          width: 52,
+                          height: 52,
+                          decoration: BoxDecoration(
+                            color: RemoteColors.surfaceElevated,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: RemoteColors.border),
                           ),
-                          icon: const Icon(Icons.tv_rounded, size: 18),
-                          label: const Text(
-                            'Connect to LG TV',
-                            style: TextStyle(fontWeight: FontWeight.w600),
+                          child: widget.isWaking
+                              ? const Padding(
+                                  padding: EdgeInsets.all(14),
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.2,
+                                    color: RemoteColors.connected,
+                                  ),
+                                )
+                              : Icon(
+                                  widget.isPairing
+                                      ? Icons.tv_rounded
+                                      : widget.savedTvName != null
+                                          ? Icons.power_settings_new_rounded
+                                          : Icons.wifi_tethering_rounded,
+                                  color: widget.isPairing
+                                      ? RemoteColors.pairing
+                                      : widget.savedTvName != null
+                                          ? RemoteColors.connected
+                                          : RemoteColors.textPrimary,
+                                  size: 24,
+                                ),
+                        ),
+                        const SizedBox(height: 16),
+                        Text(
+                          widget.isPairing
+                              ? 'Check your LG TV screen'
+                              : widget.isWaking
+                                  ? 'Powering on ${widget.savedTvName ?? 'LG TV'}...'
+                                  : widget.savedTvName != null
+                                      ? '${widget.savedTvName} is offline'
+                                      : 'Connect to your LG NanoCell TV',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            color: RemoteColors.textPrimary,
                           ),
                         ),
-                      ),
-                      const SizedBox(height: 10),
-                      SizedBox(
-                        width: 220,
-                        height: 42,
-                        child: OutlinedButton.icon(
-                          key: const Key('overlay_simulator_btn'),
-                          onPressed: widget.onSimulatorPressed,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: RemoteColors.textPrimary,
-                            side: const BorderSide(color: RemoteColors.border),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(12),
+                        const SizedBox(height: 6),
+                        Text(
+                          widget.isPairing
+                              ? 'Accept the pairing request using your physical remote to enable touchpad control.'
+                              : (widget.statusMessage != null &&
+                                      widget.statusMessage!.isNotEmpty &&
+                                      widget.statusMessage != 'Not connected' &&
+                                      widget.statusMessage != 'Disconnected')
+                                  ? widget.statusMessage!
+                                  : widget.savedTvName != null
+                                      ? 'Tap Power On to wake your TV via Wake-on-LAN, or reconnect if it is already on.'
+                                      : 'Pair over local Wi-Fi or try the built-in TV simulator right away.',
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 13,
+                            height: 1.4,
+                            color: RemoteColors.textSecondary,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        if (!widget.isPairing && !widget.isWaking) ...[
+                          if (widget.savedTvName != null &&
+                              widget.onPowerOnPressed != null) ...[
+                            SizedBox(
+                              width: 224,
+                              height: 46,
+                              child: FilledButton.icon(
+                                key: const Key('overlay_power_on_btn'),
+                                onPressed: widget.onPowerOnPressed,
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: RemoteColors.connected,
+                                  foregroundColor: RemoteColors.background,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                icon: const Icon(
+                                  Icons.power_settings_new_rounded,
+                                  size: 19,
+                                ),
+                                label: const Text(
+                                  'Power On TV',
+                                  style: TextStyle(fontWeight: FontWeight.w700),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 10),
+                          ],
+                          SizedBox(
+                            width: 224,
+                            height: 44,
+                            child: FilledButton.icon(
+                              key: const Key('overlay_connect_btn'),
+                              onPressed: widget.onConnectPressed,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: widget.savedTvName != null
+                                    ? RemoteColors.surfaceElevated
+                                    : RemoteColors.textPrimary,
+                                foregroundColor: widget.savedTvName != null
+                                    ? RemoteColors.textPrimary
+                                    : RemoteColors.background,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: const Icon(Icons.tv_rounded, size: 18),
+                              label: Text(
+                                widget.savedTvName != null
+                                    ? 'Reconnect / Switch TV'
+                                    : 'Connect to LG TV',
+                                style: const TextStyle(fontWeight: FontWeight.w600),
+                              ),
                             ),
                           ),
-                          icon: const Icon(Icons.play_circle_outline_rounded, size: 18),
-                          label: const Text('Try TV Simulator'),
-                        ),
-                      ),
-                    ],
+                          const SizedBox(height: 10),
+                          SizedBox(
+                            width: 224,
+                            height: 42,
+                            child: OutlinedButton.icon(
+                              key: const Key('overlay_simulator_btn'),
+                              onPressed: widget.onSimulatorPressed,
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: RemoteColors.textPrimary,
+                                side: const BorderSide(color: RemoteColors.border),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.play_circle_outline_rounded,
+                                size: 18,
+                              ),
+                              label: const Text('Try TV Simulator'),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

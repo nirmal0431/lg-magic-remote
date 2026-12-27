@@ -185,9 +185,48 @@ class SettingsSheet extends StatelessWidget {
                                 color: RemoteColors.textSecondary,
                               ),
                             ),
+                            const SizedBox(height: 2),
+                            Text(
+                              activeTv.macAddress != null &&
+                                      activeTv.macAddress!.isNotEmpty
+                                  ? 'Wake-on-LAN MAC: ${activeTv.macAddress}'
+                                  : 'Wake-on-LAN MAC: Not set yet',
+                              style: const TextStyle(
+                                fontSize: 11.5,
+                                fontFamily: 'monospace',
+                                color: RemoteColors.textMuted,
+                              ),
+                            ),
                           ],
                         ),
                       ),
+                      TextButton(
+                        key: const Key('edit_mac_btn'),
+                        onPressed: () => _editMacDialog(context, activeTv.macAddress),
+                        style: TextButton.styleFrom(
+                          foregroundColor: RemoteColors.textPrimary,
+                        ),
+                        child: Text(
+                          activeTv.macAddress != null &&
+                                  activeTv.macAddress!.isNotEmpty
+                              ? 'Edit MAC'
+                              : 'Set MAC',
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                  const Text(
+                    'Tip: Enable "Turn on via Wi-Fi" under TV Settings → General → External Devices → TV On With Mobile for Power On.',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: RemoteColors.textMuted,
+                    ),
+                  ),
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
                       if (activeTv.isPaired)
                         TextButton(
                           onPressed: () async {
@@ -219,5 +258,52 @@ class SettingsSheet extends StatelessWidget {
         );
       },
     );
+  }
+
+  Future<void> _editMacDialog(BuildContext context, String? currentMac) async {
+    final textCtrl = TextEditingController(text: currentMac ?? '');
+    String? errorText;
+
+    await showDialog<void>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: RemoteColors.surface,
+          title: const Text('Wake-on-LAN MAC Address'),
+          content: TextField(
+            controller: textCtrl,
+            autofocus: true,
+            style: const TextStyle(color: RemoteColors.textPrimary),
+            decoration: InputDecoration(
+              labelText: 'TV Wi-Fi MAC Address',
+              hintText: 'AA:BB:CC:DD:EE:FF',
+              errorText: errorText,
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final ok = await controller.updateMacAddressForActiveTv(
+                  textCtrl.text,
+                );
+                if (!ok) {
+                  setState(
+                    () => errorText = 'Invalid MAC (use AA:BB:CC:DD:EE:FF)',
+                  );
+                  return;
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop();
+              },
+              child: const Text('Save'),
+            ),
+          ],
+        ),
+      ),
+    );
+    textCtrl.dispose();
   }
 }

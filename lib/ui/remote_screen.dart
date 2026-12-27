@@ -63,6 +63,93 @@ class RemoteScreen extends StatelessWidget {
     }
   }
 
+  Future<void> _handlePowerOn(BuildContext context) async {
+    if (controller.activeTv == null) {
+      _openConnectSheet(context);
+      return;
+    }
+
+    final started = await controller.wakeAndConnect();
+    if (started || !context.mounted) return;
+
+    // No MAC address saved yet — prompt user once so Wake-on-LAN can power on the TV.
+    final macInput = TextEditingController();
+    String? errorText;
+
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setState) => AlertDialog(
+          backgroundColor: RemoteColors.surface,
+          title: const Text('TV MAC Address Needed'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'To power your LG TV on over Wi-Fi, connect once while the TV is on (MAC is detected automatically) or enter its Wi-Fi MAC address below:',
+                style: TextStyle(
+                  fontSize: 13,
+                  color: RemoteColors.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                'TV Settings → General → Network → Wi-Fi Connection → Advanced Wi-Fi Settings',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  color: RemoteColors.textMuted,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                key: const Key('mac_prompt_field'),
+                controller: macInput,
+                autofocus: true,
+                style: const TextStyle(color: RemoteColors.textPrimary),
+                decoration: InputDecoration(
+                  labelText: 'TV MAC Address',
+                  hintText: 'AA:BB:CC:DD:EE:FF',
+                  errorText: errorText,
+                ),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('Cancel'),
+            ),
+            FilledButton(
+              onPressed: () async {
+                final ok = await controller.updateMacAddressForActiveTv(
+                  macInput.text,
+                );
+                if (!ok) {
+                  setState(
+                    () => errorText = 'Enter a valid MAC (e.g. AA:BB:CC:DD:EE:FF)',
+                  );
+                  return;
+                }
+                if (ctx.mounted) Navigator.of(ctx).pop(true);
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: RemoteColors.connected,
+                foregroundColor: RemoteColors.background,
+              ),
+              child: const Text('Save & Power On'),
+            ),
+          ],
+        ),
+      ),
+    );
+    macInput.dispose();
+
+    if (saved == true) {
+      await controller.wakeAndConnect();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return AnimatedBuilder(
@@ -72,6 +159,7 @@ class RemoteScreen extends StatelessWidget {
         final isPairing =
             controller.connectionState == RemoteConnectionState.pairingPrompt;
         final isSim = controller.isSimulatedMode && isConnected;
+        final hasActiveTv = controller.activeTv != null;
 
         return Scaffold(
           body: SafeArea(
@@ -111,13 +199,23 @@ class RemoteScreen extends StatelessWidget {
                       _TopIconButton(
                         key: const Key('power_btn'),
                         icon: Icons.power_settings_new_rounded,
-                        tooltip: 'Power off TV',
+                        tooltip: isConnected
+                            ? 'Power off TV'
+                            : hasActiveTv
+                                ? 'Power on TV (Wake-on-LAN)'
+                                : 'Connect a TV first',
                         accentColor: isConnected
                             ? RemoteColors.lgAccent
-                            : RemoteColors.textMuted,
-                        onPressed: isConnected
-                            ? () => _confirmPowerOff(context)
-                            : null,
+                            : hasActiveTv
+                                ? RemoteColors.connected
+                                : RemoteColors.textMuted,
+                        onPressed: controller.isWaking
+                            ? null
+                            : isConnected
+                                ? () => _confirmPowerOff(context)
+                                : hasActiveTv
+                                    ? () => _handlePowerOn(context)
+                                    : null,
                       ),
                     ],
                   ),
@@ -140,12 +238,18 @@ class RemoteScreen extends StatelessWidget {
                     child: MagicTouchpad(
                       enabled: isConnected,
                       isPairing: isPairing,
+                      isWaking: controller.isWaking,
+                      savedTvName: controller.activeTv?.name,
+                      statusMessage: controller.statusMessage,
                       onMove: controller.handleTouchMove,
                       onClick: controller.handleTouchClick,
                       onScroll: controller.handleTouchScroll,
                       onGestureEnd: controller.handleTouchEnd,
                       onConnectPressed: () => _openConnectSheet(context),
                       onSimulatorPressed: controller.connectToSimulator,
+                      onPowerOnPressed: hasActiveTv
+                          ? () => _handlePowerOn(context)
+                          : null,
                     ),
                   ),
 
