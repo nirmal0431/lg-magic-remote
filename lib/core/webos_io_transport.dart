@@ -395,6 +395,67 @@ class WebOsIoTransport implements TvTransport {
   }
 
   @override
+  Future<void> channelUp() async {
+    await _sendSsapRequest(WebOsProtocol.uriChannelUp);
+  }
+
+  @override
+  Future<void> channelDown() async {
+    await _sendSsapRequest(WebOsProtocol.uriChannelDown);
+  }
+
+  @override
+  Future<List<TvApp>> listLaunchPoints() async {
+    final resp = await _sendSsapRequest(WebOsProtocol.uriListLaunchPoints);
+    final payload = resp['payload'] as Map<String, dynamic>? ?? {};
+    return WebOsProtocol.parseLaunchPoints(payload);
+  }
+
+  @override
+  Future<void> launchApp(String appId) async {
+    await _sendSsapRequest(
+      WebOsProtocol.uriLaunchApp,
+      payload: {'id': appId},
+    );
+  }
+
+  @override
+  Future<List<TvInput>> getExternalInputs() async {
+    final resp = await _sendSsapRequest(WebOsProtocol.uriGetExternalInputs);
+    final payload = resp['payload'] as Map<String, dynamic>? ?? {};
+    return WebOsProtocol.parseExternalInputs(payload);
+  }
+
+  @override
+  Future<void> switchInput(String inputId) async {
+    await _sendSsapRequest(
+      WebOsProtocol.uriSwitchInput,
+      payload: {'inputId': inputId},
+    );
+  }
+
+  @override
+  Future<void> insertText(String text) async {
+    await _sendSsapRequest(
+      WebOsProtocol.uriImeInsertText,
+      payload: {'text': text, 'replace': 0},
+    );
+  }
+
+  @override
+  Future<void> sendEnterKey() async {
+    await _sendSsapRequest(WebOsProtocol.uriImeSendEnter);
+  }
+
+  @override
+  Future<void> deleteCharacters(int count) async {
+    await _sendSsapRequest(
+      WebOsProtocol.uriImeDeleteChars,
+      payload: {'count': count},
+    );
+  }
+
+  @override
   Future<void> powerOff() async {
     await _sendSsapRequest(WebOsProtocol.uriTurnOff);
   }

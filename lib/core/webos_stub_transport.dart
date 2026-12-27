@@ -60,6 +60,33 @@ class WebOsStubTransport implements TvTransport {
   Future<void> setMute(bool muted) async {}
 
   @override
+  Future<void> channelUp() async {}
+
+  @override
+  Future<void> channelDown() async {}
+
+  @override
+  Future<List<TvApp>> listLaunchPoints() async => const [];
+
+  @override
+  Future<void> launchApp(String appId) async {}
+
+  @override
+  Future<List<TvInput>> getExternalInputs() async => const [];
+
+  @override
+  Future<void> switchInput(String inputId) async {}
+
+  @override
+  Future<void> insertText(String text) async {}
+
+  @override
+  Future<void> sendEnterKey() async {}
+
+  @override
+  Future<void> deleteCharacters(int count) async {}
+
+  @override
   Future<void> volumeDown() async {}
 
   @override

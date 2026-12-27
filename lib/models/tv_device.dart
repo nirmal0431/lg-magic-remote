@@ -211,3 +211,25 @@ class RemotePreferences {
     );
   }
 }
+
+class TvApp {
+  const TvApp({
+    required this.id,
+    required this.title,
+  });
+
+  final String id;
+  final String title;
+}
+
+class TvInput {
+  const TvInput({
+    required this.id,
+    required this.label,
+    this.connected = false,
+  });
+
+  final String id;
+  final String label;
+  final bool connected;
+}

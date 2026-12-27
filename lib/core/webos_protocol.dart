@@ -23,6 +23,19 @@ class WebOsProtocol {
   static const String uriConnectionInfo =
       'ssap://com.webos.service.connectionmanager/getinfo';
   static const String uriSystemInfo = 'ssap://system/getSystemInfo';
+  static const String uriChannelUp = 'ssap://tv/channelUp';
+  static const String uriChannelDown = 'ssap://tv/channelDown';
+  static const String uriListLaunchPoints =
+      'ssap://com.webos.applicationManager/listLaunchPoints';
+  static const String uriLaunchApp = 'ssap://system.launcher/launch';
+  static const String uriGetExternalInputs = 'ssap://tv/getExternalInputList';
+  static const String uriSwitchInput = 'ssap://tv/switchInput';
+  static const String uriImeInsertText =
+      'ssap://com.webos.service.ime/insertText';
+  static const String uriImeSendEnter =
+      'ssap://com.webos.service.ime/sendEnterKey';
+  static const String uriImeDeleteChars =
+      'ssap://com.webos.service.ime/deleteCharacters';
 
   static const List<String> defaultPermissions = [
     'LAUNCH',
@@ -327,5 +340,106 @@ class WebOsProtocol {
     if (ip == null || !isValidIpv4(ip)) return null;
     final parts = ip.trim().split('.');
     return '${parts[0]}.${parts[1]}.${parts[2]}.255';
+  }
+
+  /// Parses `ssap://com.webos.applicationManager/listLaunchPoints` payload.
+  static List<TvApp> parseLaunchPoints(Map<String, dynamic> payload) {
+    final raw = payload['launchPoints'];
+    if (raw is! List) return const [];
+    final apps = <TvApp>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final id = item['id']?.toString().trim() ?? '';
+      final title = item['title']?.toString().trim() ?? '';
+      if (id.isNotEmpty) {
+        apps.add(TvApp(id: id, title: title.isNotEmpty ? title : id));
+      }
+    }
+    return apps;
+  }
+
+  /// Parses `ssap://tv/getExternalInputList` payload.
+  static List<TvInput> parseExternalInputs(Map<String, dynamic> payload) {
+    final raw = payload['devices'];
+    if (raw is! List) return const [];
+    final inputs = <TvInput>[];
+    for (final item in raw) {
+      if (item is! Map) continue;
+      final id = item['id']?.toString().trim() ?? '';
+      final label = item['label']?.toString().trim() ?? '';
+      final connected = item['connected'] == true;
+      if (id.isNotEmpty) {
+        inputs.add(
+          TvInput(
+            id: id,
+            label: label.isNotEmpty ? label : id,
+            connected: connected,
+          ),
+        );
+      }
+    }
+    return inputs;
+  }
+
+  /// Resolves a physical remote shortcut (`netflix`, `prime`, `movies`,
+  /// `jiohotstar`, `lgchannels`, `youtube`) against the TV's actual installed
+  /// [installedApps] list, falling back to LG webOS default IDs.
+  static String resolveShortcutAppId(
+    String shortcutKey,
+    List<TvApp> installedApps,
+  ) {
+    final key = shortcutKey.toLowerCase();
+
+    final matchers = <String, ({List<String> idHints, List<String> titleHints, String fallback})>{
+      'netflix': (
+        idHints: ['netflix'],
+        titleHints: ['netflix'],
+        fallback: 'netflix',
+      ),
+      'prime': (
+        idHints: ['amazon', 'primevideo'],
+        titleHints: ['prime video', 'amazon prime'],
+        fallback: 'amazon',
+      ),
+      'jiohotstar': (
+        idHints: ['hotstar', 'startv', 'jiohotstar', 'disneyplus'],
+        titleHints: ['jiohotstar', 'hotstar', 'disney+ hotstar'],
+        fallback: 'in.startv.hotstar',
+      ),
+      'youtube': (
+        idHints: ['youtube.leanback', 'youtube'],
+        titleHints: ['youtube'],
+        fallback: 'youtube.leanback.v4',
+      ),
+      'lgchannels': (
+        idHints: ['lgchannels', 'com.webos.app.lgchannels'],
+        titleHints: ['lg channels'],
+        fallback: 'com.webos.app.lgchannels',
+      ),
+      'movies': (
+        idHints: ['com.webos.app.movies', 'appletv', 'com.webos.app.discovery'],
+        titleHints: ['movies', 'lg content', 'apps'],
+        fallback: 'com.webos.app.discovery',
+      ),
+    };
+
+    final rule = matchers[key];
+    if (rule == null) return shortcutKey;
+
+    for (final hint in rule.idHints) {
+      for (final app in installedApps) {
+        if (app.id.toLowerCase().contains(hint)) {
+          return app.id;
+        }
+      }
+    }
+    for (final hint in rule.titleHints) {
+      for (final app in installedApps) {
+        if (app.title.toLowerCase().contains(hint)) {
+          return app.id;
+        }
+      }
+    }
+    return rule.fallback;
   }
 }

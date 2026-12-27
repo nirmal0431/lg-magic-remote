@@ -278,6 +278,108 @@ class MockTvTransport implements TvTransport {
   }
 
   @override
+  Future<void> channelUp() async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriChannelUp,
+    );
+    _log('SSAP', 'OUT', 'tv/channelUp', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Channel Up'));
+  }
+
+  @override
+  Future<void> channelDown() async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriChannelDown,
+    );
+    _log('SSAP', 'OUT', 'tv/channelDown', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Channel Down'));
+  }
+
+  @override
+  Future<List<TvApp>> listLaunchPoints() async {
+    return const [
+      TvApp(id: 'netflix', title: 'Netflix'),
+      TvApp(id: 'amazon', title: 'Prime Video'),
+      TvApp(id: 'com.webos.app.discovery', title: 'LG Content Store & Movies'),
+      TvApp(id: 'in.startv.hotstar', title: 'JioHotstar'),
+      TvApp(id: 'com.webos.app.lgchannels', title: 'LG Channels'),
+      TvApp(id: 'youtube.leanback.v4', title: 'YouTube'),
+    ];
+  }
+
+  @override
+  Future<void> launchApp(String appId) async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriLaunchApp,
+      payload: {'id': appId},
+    );
+    _log('SSAP', 'OUT', 'launch ($appId)', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Launch: $appId'));
+  }
+
+  @override
+  Future<List<TvInput>> getExternalInputs() async {
+    return const [
+      TvInput(id: 'HDMI_1', label: 'HDMI 1 (Set-Top Box)', connected: true),
+      TvInput(id: 'HDMI_2', label: 'HDMI 2 (eARC Soundbar)', connected: true),
+      TvInput(id: 'HDMI_3', label: 'HDMI 3', connected: false),
+    ];
+  }
+
+  @override
+  Future<void> switchInput(String inputId) async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriSwitchInput,
+      payload: {'inputId': inputId},
+    );
+    _log('SSAP', 'OUT', 'switchInput ($inputId)', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Input: $inputId'));
+  }
+
+  @override
+  Future<void> insertText(String text) async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriImeInsertText,
+      payload: {'text': text, 'replace': 0},
+    );
+    _log('SSAP', 'OUT', 'ime/insertText ("$text")', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Typed: $text'));
+  }
+
+  @override
+  Future<void> sendEnterKey() async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriImeSendEnter,
+    );
+    _log('SSAP', 'OUT', 'ime/sendEnterKey', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Keyboard Enter'));
+  }
+
+  @override
+  Future<void> deleteCharacters(int count) async {
+    if (!_connected) return;
+    final raw = WebOsProtocol.encodeRequestMessage(
+      id: 'req_${++_seq}',
+      uri: WebOsProtocol.uriImeDeleteChars,
+      payload: {'count': count},
+    );
+    _log('SSAP', 'OUT', 'ime/deleteCharacters ($count)', raw);
+    _updateSnapshot(_snapshot.copyWith(lastAction: 'Backspace ($count)'));
+  }
+
+  @override
   Future<void> powerOff() async {
     if (!_connected) return;
     final raw = WebOsProtocol.encodeRequestMessage(

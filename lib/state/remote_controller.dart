@@ -89,6 +89,14 @@ class RemoteController extends ChangeNotifier {
   final List<ProtocolLogEntry> _logs = [];
   UnmodifiableListView<ProtocolLogEntry> get logs => UnmodifiableListView(_logs);
 
+  List<TvApp> _installedApps = const [];
+  UnmodifiableListView<TvApp> get installedApps =>
+      UnmodifiableListView(_installedApps);
+
+  List<TvInput> _externalInputs = const [];
+  UnmodifiableListView<TvInput> get externalInputs =>
+      UnmodifiableListView(_externalInputs);
+
   bool _isWaking = false;
   bool get isWaking => _isWaking;
 
@@ -247,6 +255,7 @@ class RemoteController extends ChangeNotifier {
           _upsertSavedTv(
             _activeTv!.copyWith(lastConnectedAt: DateTime.now()),
           );
+          _refreshTvCatalog();
         }
         notifyListeners();
       },
@@ -398,6 +407,108 @@ class RemoteController extends ChangeNotifier {
     notifyListeners();
     try {
       await _activeTransport.setMute(nextMuted);
+    } catch (_) {}
+  }
+
+  Future<void> channelUp() async {
+    if (!isConnected) return;
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.selectionClick();
+    }
+    try {
+      await _activeTransport.channelUp();
+    } catch (_) {}
+  }
+
+  Future<void> channelDown() async {
+    if (!isConnected) return;
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.selectionClick();
+    }
+    try {
+      await _activeTransport.channelDown();
+    } catch (_) {}
+  }
+
+  Future<void> _refreshTvCatalog() async {
+    if (!isConnected) return;
+    try {
+      final apps = await _activeTransport.listLaunchPoints();
+      if (apps.isNotEmpty) {
+        _installedApps = apps;
+      }
+    } catch (_) {}
+    try {
+      final inputs = await _activeTransport.getExternalInputs();
+      if (inputs.isNotEmpty) {
+        _externalInputs = inputs;
+      }
+    } catch (_) {}
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  Future<void> refreshExternalInputs() async {
+    if (!isConnected) return;
+    try {
+      _externalInputs = await _activeTransport.getExternalInputs();
+      if (!_disposed) notifyListeners();
+    } catch (_) {}
+  }
+
+  Future<void> switchInput(String inputId) async {
+    if (!isConnected) return;
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.lightImpact();
+    }
+    try {
+      await _activeTransport.switchInput(inputId);
+    } catch (_) {}
+  }
+
+  Future<void> launchShortcutApp(String shortcutKey) async {
+    if (!isConnected) return;
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.lightImpact();
+    }
+    final appId = WebOsProtocol.resolveShortcutAppId(shortcutKey, _installedApps);
+    try {
+      await _activeTransport.launchApp(appId);
+    } catch (_) {}
+  }
+
+  Future<void> launchAppById(String appId) async {
+    if (!isConnected) return;
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.lightImpact();
+    }
+    try {
+      await _activeTransport.launchApp(appId);
+    } catch (_) {}
+  }
+
+  Future<void> sendKeyboardText(String text) async {
+    if (!isConnected || text.isEmpty) return;
+    try {
+      await _activeTransport.insertText(text);
+    } catch (_) {}
+  }
+
+  Future<void> sendKeyboardEnter() async {
+    if (!isConnected) return;
+    if (_preferences.hapticsEnabled) {
+      HapticFeedback.lightImpact();
+    }
+    try {
+      await _activeTransport.sendEnterKey();
+    } catch (_) {}
+  }
+
+  Future<void> deleteKeyboardCharacters([int count = 1]) async {
+    if (!isConnected) return;
+    try {
+      await _activeTransport.deleteCharacters(count);
     } catch (_) {}
   }
 

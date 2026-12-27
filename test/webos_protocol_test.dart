@@ -137,5 +137,34 @@ void main() {
       );
       expect(WebOsProtocol.deriveSubnetBroadcast('invalid'), isNull);
     });
+
+    test('parses launchPoints, externalInputs, and resolves regional app shortcuts', () {
+      final apps = WebOsProtocol.parseLaunchPoints({
+        'launchPoints': [
+          {'id': 'netflix', 'title': 'Netflix'},
+          {'id': 'com.jio.hotstar.tv', 'title': 'JioHotstar'},
+          {'id': 'amazon', 'title': 'Prime Video'},
+          {'id': 'youtube.leanback.v4', 'title': 'YouTube'},
+        ],
+      });
+      expect(apps.length, 4);
+      expect(WebOsProtocol.resolveShortcutAppId('jiohotstar', apps), 'com.jio.hotstar.tv');
+      expect(WebOsProtocol.resolveShortcutAppId('netflix', apps), 'netflix');
+      expect(WebOsProtocol.resolveShortcutAppId('prime', apps), 'amazon');
+      expect(WebOsProtocol.resolveShortcutAppId('youtube', apps), 'youtube.leanback.v4');
+      expect(
+        WebOsProtocol.resolveShortcutAppId('lgchannels', apps),
+        'com.webos.app.lgchannels',
+      );
+
+      final inputs = WebOsProtocol.parseExternalInputs({
+        'devices': [
+          {'id': 'HDMI_1', 'label': 'HDMI 1', 'connected': true},
+          {'id': 'HDMI_2', 'label': 'HDMI 2', 'connected': false},
+        ],
+      });
+      expect(inputs.length, 2);
+      expect(inputs.first.connected, isTrue);
+    });
   });
 }

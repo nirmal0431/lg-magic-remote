@@ -34,6 +34,15 @@ abstract class TvTransport {
   Future<void> volumeUp();
   Future<void> volumeDown();
   Future<void> setMute(bool muted);
+  Future<void> channelUp();
+  Future<void> channelDown();
+  Future<List<TvApp>> listLaunchPoints();
+  Future<void> launchApp(String appId);
+  Future<List<TvInput>> getExternalInputs();
+  Future<void> switchInput(String inputId);
+  Future<void> insertText(String text);
+  Future<void> sendEnterKey();
+  Future<void> deleteCharacters(int count);
   Future<void> powerOff();
   Future<void> sendToast(String message);
 
